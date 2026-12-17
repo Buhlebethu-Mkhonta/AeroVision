@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: aerovision
+Version: 0.1.0
+Summary: AI-powered computer vision inference platform for image and video object detection.
+Requires-Python: >=3.12
+Description-Content-Type: text/markdown
+Requires-Dist: fastapi>=0.168.1
+Requires-Dist: httpx>=0.29.0
+Requires-Dist: opencv-python>=5.1.0.95
+Requires-Dist: pydantic>=2.14.4
+Requires-Dist: torch>=2.16.0
+Requires-Dist: torchvision>=0.29.2
+Requires-Dist: ultralytics>=8.4.232
+Requires-Dist: uvicorn[standard]>=0.58.0
