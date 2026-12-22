@@ -1,14 +1,14 @@
-
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from aerovision.api.app import app, get_detector
+from aerovision.api.app import app, get_detector, get_video_processor
 
 
 class MockDetector:
     """Lightweight detector for API tests."""
+
     def detect(self, image_path, output_path=None):
         if output_path is not None:
             Path(output_path).write_bytes(b"test image output")
@@ -26,11 +26,24 @@ class MockDetector:
             "prediction_time_ms": 25.5,
         }
 
-   
+
+class MockVideoProcessor:
+    def process(self, video_path, output_path):
+        Path(output_path).write_bytes(b"test video output")
+        return {
+            "total_frames": 3,
+            "processed_frames": 3,
+            "total_detections": 6,
+            "fps": 1.0,
+            "processing_time_ms": 125.5,
+            "output_path": str(output_path),
+        }
+
 
 @pytest.fixture
 def client():
     app.dependency_overrides[get_detector] = lambda: MockDetector()
+    app.dependency_overrides[get_video_processor] = lambda: MockVideoProcessor()
 
     with TestClient(app) as test_client:
         yield test_client
@@ -40,65 +53,76 @@ def client():
 
 def test_health_endpoint(client):
     response = client.get("/health")
-
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
 
 
-def test_successful_image_detection(client):
-    image_path = (
-        Path(__file__).resolve().parents[1]
-        / "data"
-        / "samples"
-        / "test_image.jpg"
-    )
+def test_web_interface(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "AeroVision" in response.text
 
+
+def test_successful_image_detection(client):
+    image_path = Path(__file__).resolve().parents[1] / "data" / "samples" / "test_image.jpg"
     with image_path.open("rb") as image:
-        response = client.post(
-            "/detect",
-            files={"file": ("test_image.jpg", image, "image/jpeg")},
-        )
+        response = client.post("/detect", files={"file": ("test_image.jpg", image, "image/jpeg")})
 
     assert response.status_code == 200
-
     data = response.json()
-
     assert data["total_detections"] == 1
     assert data["detections"][0]["class_name"] == "vehicle"
     assert data["prediction_time_ms"] == 25.5
 
-    assert "annotated_image_url" in data
-
     image_response = client.get(data["annotated_image_url"])
-
     assert image_response.status_code == 200
     assert image_response.content == b"test image output"
 
 
-def test_unsupported_file_format(client):
-    response = client.post(
-        "/detect",
-        files={"file": ("document.txt", b"test content", "text/plain")},
-    )
-
+def test_unsupported_image_format(client):
+    response = client.post("/detect", files={"file": ("document.txt", b"test", "text/plain")})
     assert response.status_code == 400
 
 
 def test_invalid_image_content(client):
-    response = client.post(
-        "/detect",
-        files={"file": ("invalid.jpg", b"not an image", "image/jpeg")},
-    )
-
+    response = client.post("/detect", files={"file": ("invalid.jpg", b"not an image", "image/jpeg")})
     assert response.status_code == 400
 
 
 def test_oversized_image(client):
-    oversized_content = b"x" * (10 * 1024 * 1024 + 1)
+    response = client.post("/detect", files={"file": ("large.jpg", b"x" * (10 * 1024 * 1024 + 1), "image/jpeg")})
+    assert response.status_code == 413
 
-    response = client.post(
-        "/detect",
-        files={"file": ("large.jpg", oversized_content, "image/jpeg")},
-    )
 
+def test_successful_video_detection(client):
+    video_path = Path(__file__).resolve().parents[1] / "data" / "samples" / "test_video.mp4"
+    with video_path.open("rb") as video:
+        response = client.post("/detect/video", files={"file": ("test_video.mp4", video, "video/mp4")})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_frames"] == 3
+    assert data["processed_frames"] == 3
+    assert data["total_detections"] == 6
+    assert data["fps"] == 1.0
+    assert data["width"] == 640
+    assert data["height"] == 360
+
+    video_response = client.get(data["annotated_video_url"])
+    assert video_response.status_code == 200
+    assert video_response.content == b"test video output"
+
+
+def test_unsupported_video_format(client):
+    response = client.post("/detect/video", files={"file": ("video.mov", b"test", "video/quicktime")})
+    assert response.status_code == 400
+
+
+def test_invalid_video_content(client):
+    response = client.post("/detect/video", files={"file": ("invalid.mp4", b"not a video", "video/mp4")})
+    assert response.status_code == 400
+
+
+def test_oversized_video(client):
+    response = client.post("/detect/video", files={"file": ("large.mp4", b"x" * (100 * 1024 * 1024 + 1), "video/mp4")})
     assert response.status_code == 413

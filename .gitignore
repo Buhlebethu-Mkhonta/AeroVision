@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Test and tooling
+.pytest_cache/
+.ruff_cache/
+
+# Generated processed media
+data/processed/*
+!data/processed/.gitkeep

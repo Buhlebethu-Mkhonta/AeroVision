@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AeroVision | Object Detection</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand-mark">AV</div>
+      <div>
+        <p class="eyebrow">Computer vision workspace</p>
+        <h1>AeroVision</h1>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <aside class="controls">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-mode="image" type="button">Image</button>
+          <button class="tab" data-mode="video" type="button">Video</button>
+        </div>
+
+        <label class="dropzone" id="dropzone">
+          <input id="file-input" type="file" accept="image/jpeg,image/png,image/bmp,image/webp">
+          <span class="drop-icon">+</span>
+          <strong id="drop-title">Choose an image</strong>
+          <small id="drop-help">JPEG, PNG, BMP or WebP · 10 MB max</small>
+        </label>
+
+        <button id="run-button" class="run-button" type="button" disabled>Run detection</button>
+        <p id="status" class="status" aria-live="polite"></p>
+      </aside>
+
+      <div class="results">
+        <div class="preview-grid">
+          <article>
+            <h2>Original</h2>
+            <div id="original-preview" class="preview empty">Upload a file to begin</div>
+          </article>
+          <article>
+            <h2>Annotated</h2>
+            <div id="output-preview" class="preview empty">Results appear here</div>
+          </article>
+        </div>
+
+        <section class="metrics" id="metrics" hidden>
+          <div><span id="count-label">Detections</span><strong id="count">—</strong></div>
+          <div><span id="time-label">Prediction</span><strong id="time">—</strong></div>
+          <div><span>Model</span><strong>VisDrone</strong></div>
+        </section>
+
+        <section class="detections">
+          <h2>Detected objects</h2>
+          <div id="detection-list" class="detection-list"><p class="muted">No detections yet.</p></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

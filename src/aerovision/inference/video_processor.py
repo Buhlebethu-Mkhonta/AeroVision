@@ -1,4 +1,3 @@
-
 import time
 from pathlib import Path
 
@@ -8,7 +7,11 @@ from aerovision.inference.detector import ObjectDetector
 
 
 class VideoProcessor:
-    """Processes video files using an existing object detector."""
+    """Process a video frame by frame with an existing YOLO detector."""
+
+    MAX_DURATION_SECONDS = 60.0
+    MAX_FRAMES = 1_800
+    MAX_DIMENSION = 1920
 
     def __init__(self, detector: ObjectDetector):
         self.detector = detector
@@ -18,81 +21,82 @@ class VideoProcessor:
         video_path: str | Path,
         output_path: str | Path,
     ) -> dict:
+        """Process a video and return timing and output metadata."""
         video_path = Path(video_path)
         output_path = Path(output_path)
 
         if not video_path.is_file():
-            raise FileNotFoundError(
-                f"Video file not found: {video_path}"
-            )
+            raise FileNotFoundError(f"Video file not found: {video_path}")
 
         capture = cv2.VideoCapture(str(video_path))
-
         if not capture.isOpened():
+            capture.release()
             raise ValueError("Could not open video file.")
 
-        fps = capture.get(cv2.CAP_PROP_FPS)
-        width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
-
-        if fps <= 0 or width <= 0 or height <= 0:
-            capture.release()
-            raise ValueError("Video has invalid properties.")
-
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-        writer = cv2.VideoWriter(
-            str(output_path),
-            fourcc,
-            fps,
-            (width, height),
-        )
-
-        if not writer.isOpened():
-            capture.release()
-            raise RuntimeError("Could not create output video.")
-
-        processed_frames = 0
-        total_detections = 0
-        start_time = time.perf_counter()
-
         try:
-            while True:
-                success, frame = capture.read()
+            fps = float(capture.get(cv2.CAP_PROP_FPS))
+            width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            reported_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
 
-                if not success:
-                    break
+            if fps <= 0 or not (1 <= width <= self.MAX_DIMENSION):
+                raise ValueError("Video has invalid dimensions or FPS.")
+            if not (1 <= height <= self.MAX_DIMENSION):
+                raise ValueError("Video has invalid dimensions or FPS.")
 
-                results = self.detector.model.predict(
-                    source=frame,
-                    device="cpu",
-                    conf=self.detector.confidence,
-                    verbose=False,
-                )
+            duration = reported_frames / fps if reported_frames > 0 else 0.0
+            if duration > self.MAX_DURATION_SECONDS:
+                raise ValueError("Video exceeds the 60 second processing limit.")
+            if reported_frames > self.MAX_FRAMES:
+                raise ValueError("Video exceeds the 1800 frame processing limit.")
 
-                result = results[0]
-                annotated_frame = result.plot()
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            writer = cv2.VideoWriter(
+                str(output_path),
+                cv2.VideoWriter_fourcc(*"mp4v"),
+                fps,
+                (width, height),
+            )
+            if not writer.isOpened():
+                raise RuntimeError("Could not create output video.")
 
-                writer.write(annotated_frame)
+            processed_frames = 0
+            total_detections = 0
+            start_time = time.perf_counter()
 
-                processed_frames += 1
-                total_detections += len(result.boxes)
+            try:
+                while processed_frames < self.MAX_FRAMES:
+                    success, frame = capture.read()
+                    if not success:
+                        break
 
+                    if frame.shape[1] != width or frame.shape[0] != height:
+                        frame = cv2.resize(frame, (width, height))
+
+                    results = self.detector.model.predict(
+                        source=frame,
+                        device="cpu",
+                        conf=self.detector.confidence,
+                        verbose=False,
+                    )
+                    result = results[0]
+                    writer.write(result.plot())
+                    processed_frames += 1
+                    total_detections += len(result.boxes)
+            except Exception:
+                output_path.unlink(missing_ok=True)
+                raise
+            finally:
+                writer.release()
         finally:
             capture.release()
-            writer.release()
 
-        processing_time_ms = (
-            time.perf_counter() - start_time
-        ) * 1000
-
+        processing_time_ms = (time.perf_counter() - start_time) * 1000
         return {
-            "total_frames": total_frames,
+            "total_frames": reported_frames,
             "processed_frames": processed_frames,
             "total_detections": total_detections,
-            "fps": fps,
+            "fps": round(fps, 2),
             "processing_time_ms": round(processing_time_ms, 2),
             "output_path": str(output_path),
         }
