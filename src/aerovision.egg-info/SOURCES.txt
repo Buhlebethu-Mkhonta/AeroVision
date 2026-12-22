@@ -7,4 +7,7 @@ src/aerovision.egg-info/dependency_links.txt
 src/aerovision.egg-info/requires.txt
 src/aerovision.egg-info/top_level.txt
 src/aerovision/api/__init__.py
+src/aerovision/api/app.py
 src/aerovision/inference/__init__.py
+src/aerovision/inference/detector.py
+tests/test_detector.py
