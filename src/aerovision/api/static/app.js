@@ -2,6 +2,7 @@ const tabs = document.querySelectorAll('.tab');
 const fileInput = document.querySelector('#file-input');
 const dropzone = document.querySelector('#dropzone');
 const runButton = document.querySelector('#run-button');
+const clearButton = document.querySelector('#clear-button');
 const status = document.querySelector('#status');
 const originalPreview = document.querySelector('#original-preview');
 const outputPreview = document.querySelector('#output-preview');
@@ -15,11 +16,31 @@ let mode = 'image';
 let selectedFile = null;
 let originalObjectUrl = null;
 
+function resetWorkspace() {
+  selectedFile = null;
+  fileInput.value = '';
+  if (originalObjectUrl) {
+    URL.revokeObjectURL(originalObjectUrl);
+    originalObjectUrl = null;
+  }
+  runButton.disabled = true;
+  clearButton.disabled = true;
+  status.textContent = '';
+  status.className = 'status';
+  originalPreview.className = 'preview empty';
+  originalPreview.textContent = 'Upload a file to begin';
+  outputPreview.className = 'preview empty';
+  outputPreview.textContent = 'Results appear here';
+  metrics.hidden = true;
+  count.textContent = '—';
+  time.textContent = '—';
+  detectionList.innerHTML = '<p class="muted">No detections yet.</p>';
+}
+
 function setMode(nextMode) {
   mode = nextMode;
   tabs.forEach(tab => tab.classList.toggle('active', tab.dataset.mode === mode));
-  selectedFile = null;
-  fileInput.value = '';
+  resetWorkspace();
   fileInput.accept = mode === 'image'
     ? 'image/jpeg,image/png,image/bmp,image/webp'
     : 'video/mp4,.mp4';
@@ -27,9 +48,6 @@ function setMode(nextMode) {
   document.querySelector('#drop-help').textContent = mode === 'image'
     ? 'JPEG, PNG, BMP or WebP · 10 MB max'
     : 'MP4 · 100 MB and 60 seconds max';
-  runButton.disabled = true;
-  status.textContent = '';
-  status.className = 'status';
 }
 
 tabs.forEach(tab => tab.addEventListener('click', () => setMode(tab.dataset.mode)));
@@ -38,6 +56,7 @@ function selectFile(file) {
   if (!file) return;
   selectedFile = file;
   runButton.disabled = false;
+  clearButton.disabled = false;
   if (originalObjectUrl) URL.revokeObjectURL(originalObjectUrl);
   originalObjectUrl = URL.createObjectURL(file);
   originalPreview.className = 'preview';
@@ -68,6 +87,7 @@ runButton.addEventListener('click', async () => {
   const form = new FormData();
   form.append('file', selectedFile);
   runButton.disabled = true;
+  clearButton.disabled = true;
   status.className = 'status';
   status.textContent = mode === 'image' ? 'Running image detection…' : 'Processing video…';
 
@@ -100,7 +120,13 @@ runButton.addEventListener('click', async () => {
     status.className = 'status error';
   } finally {
     runButton.disabled = false;
+    clearButton.disabled = false;
   }
+});
+
+clearButton.addEventListener('click', () => {
+  clearButton.disabled = true;
+  resetWorkspace();
 });
 
 function renderDetections(detections) {
