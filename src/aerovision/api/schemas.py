@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class Detection(BaseModel):
-    """Represents one detected object."""
+    """One detected object; bounding_box is [x1, y1, x2, y2] in pixels."""
 
     class_id: int = Field(ge=0)
     class_name: str = Field(min_length=1)

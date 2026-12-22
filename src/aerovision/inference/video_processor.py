@@ -51,6 +51,7 @@ class VideoProcessor:
                 raise ValueError("Video has invalid dimensions or FPS.")
 
             duration = reported_frames / fps if reported_frames > 0 else 0.0
+            # Reject unsupported media before allocating a writer or running inference.
             if duration > self.MAX_DURATION_SECONDS:
                 raise ValueError("Video exceeds the 60 second processing limit.")
             if reported_frames > self.MAX_FRAMES:
@@ -81,6 +82,7 @@ class VideoProcessor:
             total_detections = 0
             start_time = time.perf_counter()
 
+            # Reuse the already-loaded model and write annotated frames in input order.
             while processed_frames < self.MAX_FRAMES:
                 success, frame = capture.read()
                 if not success:

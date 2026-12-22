@@ -34,6 +34,7 @@ class ObjectDetector:
             raise ValueError("Image file could not be decoded.")
 
         start_time = time.perf_counter()
+        # Time only the model prediction, not image decoding or output serialization.
         results = self.model.predict(
             source=str(image_path),
             device="cpu",
@@ -51,6 +52,7 @@ class ObjectDetector:
         detections = []
         for box in result.boxes:
             class_id = int(box.cls[0].item())
+            # Convert model tensors into plain Python values for JSON serialization.
             detections.append(
                 {
                     "class_id": class_id,

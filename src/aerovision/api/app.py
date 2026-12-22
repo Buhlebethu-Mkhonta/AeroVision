@@ -17,6 +17,7 @@ from aerovision.inference.video_processor import VideoProcessor
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MODEL_PATH = PROJECT_ROOT / "models" / "visdrone_person_vehicle_pilot.pt"
 
+# Keep generated files under the project root so a mounted data volume can persist them.
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 STATIC_DIR = PROJECT_ROOT / "src" / "aerovision" / "api" / "static"
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -73,6 +74,7 @@ def save_upload(file: UploadFile, max_size: int, kind: str) -> tuple[NamedTempor
     total_size = 0
 
     try:
+        # Chunked reads let the API stop at the size limit without loading the full upload into memory.
         while chunk := file.file.read(1024 * 1024):
             total_size += len(chunk)
             if total_size > max_size:
@@ -104,6 +106,7 @@ def detect_image(
 
     temp_file, _ = save_upload(file, MAX_IMAGE_SIZE, "Image")
     try:
+        # Decode once before inference so malformed image bytes become a client error.
         image = cv2.imread(temp_file.name)
         if image is None:
             raise HTTPException(status_code=400, detail="Uploaded file is not a valid image.")
@@ -137,6 +140,7 @@ def detect_video(
 
     temp_file, _ = save_upload(file, MAX_VIDEO_SIZE, "Video")
     try:
+        # Check container metadata before starting the more expensive frame-by-frame inference.
         capture = cv2.VideoCapture(temp_file.name)
         if not capture.isOpened():
             capture.release()

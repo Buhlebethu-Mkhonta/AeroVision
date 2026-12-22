@@ -11,18 +11,20 @@
     <header>
       <div class="brand-mark">AV</div>
       <div>
-        <p class="eyebrow">Computer vision workspace</p>
+        <p class="eyebrow">BM-Tech SOlutions</p>
         <h1>AeroVision</h1>
       </div>
     </header>
 
     <section class="workspace">
       <aside class="controls">
+        <!-- The selected mode controls the accepted file type and API route. -->
         <div class="tabs" role="tablist">
           <button class="tab active" data-mode="image" type="button">Image</button>
           <button class="tab" data-mode="video" type="button">Video</button>
         </div>
 
+        <!-- The label makes the hidden file input accessible by clicking the drop area. -->
         <label class="dropzone" id="dropzone">
           <input id="file-input" type="file" accept="image/jpeg,image/png,image/bmp,image/webp">
           <span class="drop-icon">+</span>
@@ -38,6 +40,7 @@
       </aside>
 
       <div class="results">
+        <!-- JavaScript fills these preview regions and metrics after a successful request. -->
         <div class="preview-grid">
           <article>
             <h2>Original</h2>

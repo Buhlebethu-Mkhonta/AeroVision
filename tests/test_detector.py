@@ -31,6 +31,7 @@ def test_invalid_confidence():
 
 
 def test_detector_image_detection(tmp_path):
+    # This integration test uses the shipped model and sample image, unlike API unit tests.
     detector = ObjectDetector(model_path=MODEL_PATH, confidence=0.25)
     output_path = tmp_path / "annotated.jpg"
     results = detector.detect(SAMPLE_IMAGE, output_path=output_path)

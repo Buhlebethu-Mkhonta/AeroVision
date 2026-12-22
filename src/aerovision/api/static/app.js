@@ -16,6 +16,7 @@ let mode = 'image';
 let selectedFile = null;
 let originalObjectUrl = null;
 
+// Clear the current selection and release its browser-managed preview URL.
 function resetWorkspace() {
   selectedFile = null;
   fileInput.value = '';
@@ -58,6 +59,7 @@ function selectFile(file) {
   runButton.disabled = false;
   clearButton.disabled = false;
   if (originalObjectUrl) URL.revokeObjectURL(originalObjectUrl);
+  // Object URLs preview the local file without uploading it first.
   originalObjectUrl = URL.createObjectURL(file);
   originalPreview.className = 'preview';
   originalPreview.innerHTML = mode === 'image'
@@ -92,6 +94,7 @@ runButton.addEventListener('click', async () => {
   status.textContent = mode === 'image' ? 'Running image detection…' : 'Processing video…';
 
   try {
+    // Both endpoints accept the same multipart field; only the route and response differ.
     const endpoint = mode === 'image' ? '/detect' : '/detect/video';
     const response = await fetch(endpoint, { method: 'POST', body: form });
     const data = await response.json();
@@ -141,6 +144,7 @@ function renderDetections(detections) {
     </div>`).join('');
 }
 
+// Use textContent before reading HTML so model labels cannot inject markup.
 function escapeHtml(value) {
   const node = document.createElement('span');
   node.textContent = value;

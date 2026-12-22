@@ -29,6 +29,7 @@ class FakeModel:
 
 
 class FakeDetector:
+    # Keep the video pipeline test independent of model loading and inference cost.
     confidence = 0.25
     model = FakeModel()
 

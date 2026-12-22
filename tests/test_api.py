@@ -42,6 +42,7 @@ class MockVideoProcessor:
 
 @pytest.fixture
 def client():
+    # Replace heavyweight inference with deterministic outputs for API behavior tests.
     app.dependency_overrides[get_detector] = lambda: MockDetector()
     app.dependency_overrides[get_video_processor] = lambda: MockVideoProcessor()
 
