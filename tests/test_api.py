@@ -9,8 +9,10 @@ from aerovision.api.app import app, get_detector
 
 class MockDetector:
     """Lightweight detector for API tests."""
+    def detect(self, image_path, output_path=None):
+        if output_path is not None:
+            Path(output_path).write_bytes(b"test image output")
 
-    def detect(self, image_path):
         return {
             "detections": [
                 {
@@ -24,6 +26,7 @@ class MockDetector:
             "prediction_time_ms": 25.5,
         }
 
+   
 
 @pytest.fixture
 def client():
@@ -63,6 +66,13 @@ def test_successful_image_detection(client):
     assert data["total_detections"] == 1
     assert data["detections"][0]["class_name"] == "vehicle"
     assert data["prediction_time_ms"] == 25.5
+
+    assert "annotated_image_url" in data
+
+    image_response = client.get(data["annotated_image_url"])
+
+    assert image_response.status_code == 200
+    assert image_response.content == b"test image output"
 
 
 def test_unsupported_file_format(client):

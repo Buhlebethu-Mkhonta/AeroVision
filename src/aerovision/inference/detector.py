@@ -19,7 +19,9 @@ class ObjectDetector:
 
         self.model = YOLO(str(self.model_path))
 
-    def detect(self, image_path: str | Path) -> dict:
+    def detect(self, 
+               image_path: str | Path,
+               output_path:str | Path | None = None) -> dict:
         """Run object detection on an image."""
 
         image_path = Path(image_path)
@@ -43,6 +45,9 @@ class ObjectDetector:
         ) * 1000
 
         result = results[0]
+
+        if output_path is not None:
+            result.save(filename=str(output_path))
 
         detections = []
 
