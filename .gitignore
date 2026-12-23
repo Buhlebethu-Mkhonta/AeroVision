@@ -2,6 +2,13 @@
 __pycache__/
 *.py[cod]
 .venv/
+*.egg-info/
+
+# Model weights are provided separately until redistribution rights are confirmed.
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.engine
 
 # Test and tooling
 .pytest_cache/

@@ -1,6 +1,6 @@
 # AeroVision
 
-AeroVision is a CPU-based computer vision inference application. Upload an image or MP4 video through its browser interface, run the included VisDrone-trained YOLO model, and review the annotated output and detection metrics.
+AeroVision is a CPU-based computer vision inference application. Upload an image or MP4 video through its browser interface, run a compatible YOLO model supplied separately, and review the annotated output and detection metrics.
 
 ## Main Features
 
@@ -30,7 +30,7 @@ AeroVision is a CPU-based computer vision inference application. Upload an image
 
 ## Current Scope
 
-The repository includes the FastAPI service, browser interface, pretrained model, sample image and video, API and inference tests, and a Docker image definition. Model training is not part of this application. Inference runs synchronously on the CPU in the API process, so each request remains open until processing finishes.
+The repository includes the FastAPI service, browser interface, sample image and video, API and inference tests, and a Docker image definition. Model weights are not distributed while redistribution permissions remain unverified. Model training is not part of this application. Inference runs synchronously on the CPU in the API process, so each request remains open until processing finishes.
 
 ## Architecture
 
@@ -39,7 +39,7 @@ flowchart LR
     UI[Browser Web Interface] -->|Multipart upload| API[FastAPI API]
     API -->|Image| DETECTOR[ObjectDetector]
     API -->|Video| VIDEO[VideoProcessor]
-    DETECTOR -->|CPU inference| YOLO[VisDrone YOLO Model]
+    DETECTOR -->|CPU inference| YOLO[User-supplied YOLO Model]
     VIDEO -->|Reuse model| YOLO
     DETECTOR --> ANNOTATED[Processed Images]
     VIDEO --> ANNOTATED
@@ -66,7 +66,7 @@ AeroVision/
 ├── data/
 │   ├── samples/       # Small inputs used by examples and tests
 │   └── processed/     # Generated annotated media
-├── models/visdrone_person_vehicle_pilot.pt
+├── models/                  # Local, separately obtained model weights
 ├── Dockerfile
 ├── pyproject.toml
 └── uv.lock
@@ -74,14 +74,16 @@ AeroVision/
 
 ## Model Information
 
-The application loads `models/visdrone_person_vehicle_pilot.pt` once and reuses it for image and video requests. It is a custom VisDrone-trained YOLO model:
+The application loads a compatible model once per process and reuses it for image and video requests. The default local path is `models/visdrone_person_vehicle_pilot.pt`, but that weight file is not tracked or distributed. Place a model you are authorized to use at that path, or set `AEROVISION_MODEL_PATH` to its path. No model is downloaded automatically.
+
+The existing model was described as VisDrone-trained; its ownership and redistribution rights remain unverified. See [LICENSING_REVIEW.md](LICENSING_REVIEW.md) before redistributing any model. The expected classes are:
 
 - Class `0`: `person`
 - Class `1`: `vehicle`
 - Confidence threshold: `0.25`
 - Runtime device: CPU
 
-Bounding boxes use `[x1, y1, x2, y2]` image coordinates.
+Bounding boxes use `[x1, y1, x2, y2]` image coordinates. The detector integration tests run when a model file is available and skip with a reason when it is not.
 
 ## Installation
 
@@ -91,10 +93,16 @@ Requirements: Python 3.12 and `uv`. Docker is optional for containerized runs.
 uv sync
 ```
 
+Obtain a compatible model separately and place it at `models/visdrone_person_vehicle_pilot.pt`, or configure `AEROVISION_MODEL_PATH` with the model's path. For example:
+
+```bash
+export AEROVISION_MODEL_PATH=/absolute/path/to/your-compatible-model.pt
+```
+
 ## Run Locally
 
 ```bash
-uv run uvicorn aerovision.api.app:app --host 0.0.0.0 --port 8000 --reload
+uv run uvicorn aerovision.api.app:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 The first launch may take time while the model and inference libraries initialize. Open:
@@ -174,7 +182,7 @@ Example response:
 }
 ```
 
-Generated outputs use random filenames and are served below `/processed/`. They are written to `data/processed/`. UUID-named generated images and videos are removed after the configured retention period; cleanup runs at startup, hourly by default, and before storage admission. In Docker, mount a persistent volume at `/app/data/processed` to retain non-expired results across container replacement.
+Generated outputs use random filenames and are served below `/processed/`. UUID-named generated images and videos are removed after 24 hours by default; cleanup runs at startup, hourly, and before storage admission. The default processed-output cap is 1 GiB. See the operational configuration table for settings.
 
 ## Operational Configuration
 
@@ -182,6 +190,7 @@ The service reads the following environment variables at startup. Values must be
 
 | Variable | Default | Purpose |
 | --- | ---: | --- |
+| `AEROVISION_MODEL_PATH` | `models/visdrone_person_vehicle_pilot.pt` | Path to a separately supplied compatible YOLO model |
 | `AEROVISION_MAX_IMAGE_SIZE_MB` | 10 | Maximum image upload size |
 | `AEROVISION_MAX_VIDEO_SIZE_MB` | 100 | Maximum video upload size |
 | `AEROVISION_MAX_VIDEO_DURATION_SECONDS` | 60 | Maximum video duration |
@@ -224,13 +233,16 @@ Build:
 docker build -t aerovision:local .
 ```
 
-Run:
+Run (model weights must be supplied separately):
 
 ```bash
-docker run --rm -p 8000:8000 -v aerovision-processed:/app/data/processed aerovision:local
+docker run --rm -p 127.0.0.1:8000:8000 \
+  -v /absolute/path/to/your-compatible-model.pt:/app/models/visdrone_person_vehicle_pilot.pt:ro \
+  -v aerovision-processed:/app/data/processed \
+  aerovision:local
 ```
 
-The image uses Python 3.12, installs CPU dependencies and FFmpeg, and includes the custom model and application. The processed-media volume keeps generated files outside the container's writable layer.
+The image uses Python 3.12, installs CPU dependencies and FFmpeg, and runs the application as non-root UID/GID `10001`. Model weight files are excluded from the Docker build context and are never copied into the image; supply them through the read-only mount shown above. The application source remains readable; `/app/data/processed`, the virtual environment, and the runtime cache are writable by the application user. A supplied model must be readable by UID `10001` (normally mode `0644` for the file and searchable directories). The named output volume is writable with the image's directory ownership. For a bind-mounted output directory, grant UID/GID `10001` write permission on the host directory. The port binding exposes the service to the local computer only by default, not on all network interfaces.
 
 ## Performance Considerations
 
@@ -241,36 +253,20 @@ The image uses Python 3.12, installs CPU dependencies and FFmpeg, and includes t
 - Performance depends on CPU, dimensions, duration, and Ultralytics settings.
 - Recorded timings are wall-clock measurements and are not real-time throughput guarantees.
 
-## Security and Operational Limits
-
-- Fixed upload size limits
-- Extension allowlists
-- OpenCV media validation
-- Temporary upload cleanup
-- Video duration, frame, and dimension limits
-- UUID output filenames
-- No authentication, authorization, or role management
-- No authentication, authorization, or user-level isolation
-- No distributed rate limiting, job queue, or cross-process admission control
-
-This MVP is not production-hardened. Do not expose it to untrusted users without adding authentication, request/concurrency controls, output retention, and deployment monitoring.
-
-## Known Limitations
+## Limitations
 
 - Image and video inference are synchronous.
 - MP4 is the only supported video format.
 - Real-time camera detection is not implemented.
-- Processed output cleanup runs periodically and on job admission; it is not a substitute for backups or durable storage management.
 - Multipart parsing can spool request bodies before the application-level chunked size check; place a request-body limit at the ingress or web server when exposing the service publicly.
 - Concurrent large uploads may consume temporary disk and memory before inference admission.
-- No authentication or authorization is included; the API is intended for trusted or private use as-is.
+- There is no authentication or authorization. In-memory rate and concurrency controls apply only to one application process.
 - Docker execution requires Docker or a compatible runtime on the host.
 - Licensing for application source, the custom model, training data, samples, and bundled dependencies has separate open questions. See [LICENSING_REVIEW.md](LICENSING_REVIEW.md); model redistribution rights are not established.
 
 ## Future Improvements
 
 - Asynchronous job processing with polling or WebSockets
-- Retention and cleanup policies for processed media
 - Authentication and per-user workspaces
 - Additional model formats and configurable class names
 - Streaming progress and per-frame response events

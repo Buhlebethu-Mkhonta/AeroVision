@@ -1,6 +1,8 @@
+import asyncio
 import os
 import threading
 import time
+from collections import deque
 
 import pytest
 from fastapi import HTTPException
@@ -96,3 +98,30 @@ def test_rate_limit_uses_direct_peer_ip_and_returns_retry_after(monkeypatch):
     assert "Retry-After" in error.value.headers
     assert ("198.51.100.4", "image") in api_module._request_times
     assert ("203.0.113.8", "image") not in api_module._request_times
+
+
+def test_rate_limit_cleanup_removes_inactive_and_preserves_active_entries(monkeypatch):
+    monkeypatch.setattr(api_module, "RATE_LIMIT_WINDOW_SECONDS", 60)
+    inactive_queue = deque([30.0, 35.0])
+    active_queue = deque([35.0, 99.0])
+    api_module._request_times.clear()
+    api_module._request_times[("198.51.100.9", "image")] = inactive_queue
+    api_module._request_times[("198.51.100.10", "video")] = active_queue
+
+    removed = api_module.cleanup_rate_limit_entries(now=100.0)
+
+    assert removed == 1
+    assert ("198.51.100.9", "image") not in api_module._request_times
+    assert api_module._request_times[("198.51.100.10", "video")] is active_queue
+    assert list(active_queue) == [35.0, 99.0]
+
+
+def test_startup_error_explains_how_to_supply_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(api_module, "MODEL_PATH", tmp_path / "missing.pt")
+
+    async def run_lifespan():
+        async with api_module.lifespan(api_module.app):
+            pass
+
+    with pytest.raises(RuntimeError, match="AEROVISION_MODEL_PATH"):
+        asyncio.run(run_lifespan())

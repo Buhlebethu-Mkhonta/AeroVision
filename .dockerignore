@@ -4,9 +4,15 @@
 .pytest_cache
 .ruff_cache
 __pycache__
-*.pyc
-*.pyo
+*.egg-info
+*.py[cod]
 *.log
 .data
 .DS_Store
+.pytest_cache
+.ruff_cache
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.engine
 data/processed/*

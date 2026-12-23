@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -36,7 +37,12 @@ from aerovision.inference.video_processor import VideoProcessor
 
 # Locate the project root and YOLO model.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-MODEL_PATH = PROJECT_ROOT / "models" / "visdrone_person_vehicle_pilot.pt"
+MODEL_PATH = Path(
+    os.getenv(
+        "AEROVISION_MODEL_PATH",
+        str(PROJECT_ROOT / "models" / "visdrone_person_vehicle_pilot.pt"),
+    )
+).expanduser()
 
 # Keep generated files under the project root so a mounted data volume can persist them.
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
@@ -89,6 +95,20 @@ def cleanup_processed_files(now: float | None = None) -> int:
             except OSError:
                 logger.exception("Could not remove expired processed output %s", path.name)
     return removed
+
+
+def cleanup_rate_limit_entries(now: float | None = None) -> int:
+    """Remove client queues with no requests inside the active rate window."""
+    cutoff = (time.monotonic() if now is None else now) - RATE_LIMIT_WINDOW_SECONDS
+    with _rate_lock:
+        inactive_keys = [
+            key
+            for key, timestamps in _request_times.items()
+            if not timestamps or timestamps[-1] <= cutoff
+        ]
+        for key in inactive_keys:
+            del _request_times[key]
+    return len(inactive_keys)
 
 
 def _storage_usage_locked() -> int:
@@ -215,11 +235,24 @@ async def _periodic_cleanup() -> None:
     while True:
         await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
         await asyncio.to_thread(cleanup_processed_files)
+        cleanup_rate_limit_entries()
+
+
+def _validate_model_path() -> None:
+    if not MODEL_PATH.is_file():
+        raise RuntimeError(
+            f"YOLO model file not found at {MODEL_PATH}. Supply a compatible model "
+            "file and set AEROVISION_MODEL_PATH, or place it at the default path "
+            "models/visdrone_person_vehicle_pilot.pt. AeroVision does not download weights."
+        )
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if get_detector not in _app.dependency_overrides:
+        _validate_model_path()
     cleanup_processed_files()
+    cleanup_rate_limit_entries()
     cleanup_task = asyncio.create_task(_periodic_cleanup())
     try:
         yield
