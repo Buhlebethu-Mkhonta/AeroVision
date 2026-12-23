@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import cv2
@@ -66,3 +67,18 @@ def test_valid_video_processing(tmp_path):
     assert capture.isOpened()
     assert int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) == 3
     capture.release()
+
+
+def test_failed_conversion_removes_output_and_intermediate(tmp_path, monkeypatch):
+    def fail_conversion(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0], stderr="conversion failed")
+
+    monkeypatch.setattr("aerovision.inference.video_processor.subprocess.run", fail_conversion)
+    output = tmp_path / "annotated.mp4"
+    processor = VideoProcessor(FakeDetector())
+
+    with pytest.raises(RuntimeError, match="FFmpeg video conversion failed"):
+        processor.process(SAMPLE_VIDEO, output)
+
+    assert not output.exists()
+    assert list(tmp_path.iterdir()) == []

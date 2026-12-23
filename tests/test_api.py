@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from aerovision.api import app as api_module
 from aerovision.api.app import app, get_detector, get_video_processor
 
 
@@ -43,6 +44,7 @@ class MockVideoProcessor:
 @pytest.fixture
 def client():
     # Replace heavyweight inference with deterministic outputs for API behavior tests.
+    api_module._request_times.clear()
     app.dependency_overrides[get_detector] = lambda: MockDetector()
     app.dependency_overrides[get_video_processor] = lambda: MockVideoProcessor()
 
@@ -88,6 +90,34 @@ def test_unsupported_image_format(client):
 def test_invalid_image_content(client):
     response = client.post("/detect", files={"file": ("invalid.jpg", b"not an image", "image/jpeg")})
     assert response.status_code == 400
+
+
+def test_inference_failure_hides_details_and_removes_partial_output(client, tmp_path, monkeypatch):
+    image_path = Path(__file__).resolve().parents[1] / "data" / "samples" / "test_image.jpg"
+    monkeypatch.setattr(api_module, "PROCESSED_DIR", tmp_path)
+
+    class FailingDetector:
+        def detect(self, image_path, output_path=None):
+            Path(output_path).write_bytes(b"partial result")
+            raise RuntimeError("private path /srv/aerovision/weights/model.pt")
+
+    app.dependency_overrides[get_detector] = lambda: FailingDetector()
+    original_save_upload = api_module.save_upload
+    temporary_files = []
+
+    def track_upload(*args, **kwargs):
+        temporary_file, size = original_save_upload(*args, **kwargs)
+        temporary_files.append(temporary_file)
+        return temporary_file, size
+
+    monkeypatch.setattr(api_module, "save_upload", track_upload)
+    with image_path.open("rb") as image:
+        response = client.post("/detect", files={"file": ("test_image.jpg", image, "image/jpeg")})
+
+    assert response.status_code == 500
+    assert "private path" not in response.text
+    assert list(tmp_path.iterdir()) == []
+    assert temporary_files and temporary_files[0].closed
 
 
 def test_oversized_image(client):

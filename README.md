@@ -12,6 +12,8 @@ AeroVision is a CPU-based computer vision inference application. Upload an image
 - Simple browser interface for uploading, status feedback, and results
 - Upload, media, dimensions, duration, and output limits
 - Static serving for processed files
+- Processed-output retention and storage limits
+- Single-process inference concurrency and per-client rate controls
 - Docker packaging with CPU-only PyTorch dependencies and FFmpeg for video output
 
 ## Technology Stack
@@ -172,7 +174,31 @@ Example response:
 }
 ```
 
-Generated outputs use random filenames and are served below `/processed/`. They are written to `data/processed/` and are not automatically deleted. In Docker, mount a persistent volume at `/app/data/processed` to retain results across container replacement.
+Generated outputs use random filenames and are served below `/processed/`. They are written to `data/processed/`. UUID-named generated images and videos are removed after the configured retention period; cleanup runs at startup, hourly by default, and before storage admission. In Docker, mount a persistent volume at `/app/data/processed` to retain non-expired results across container replacement.
+
+## Operational Configuration
+
+The service reads the following environment variables at startup. Values must be positive integers. `.env.example` lists the defaults; the application does not load dotenv files itself. Export the variables in the process environment or pass an env file through the deployment runtime.
+
+| Variable | Default | Purpose |
+| --- | ---: | --- |
+| `AEROVISION_MAX_IMAGE_SIZE_MB` | 10 | Maximum image upload size |
+| `AEROVISION_MAX_VIDEO_SIZE_MB` | 100 | Maximum video upload size |
+| `AEROVISION_MAX_VIDEO_DURATION_SECONDS` | 60 | Maximum video duration |
+| `AEROVISION_MAX_VIDEO_FRAMES` | 1800 | Maximum reported and processed frame count |
+| `AEROVISION_MAX_VIDEO_DIMENSION` | 1920 | Maximum width or height |
+| `AEROVISION_PROCESSED_RETENTION_HOURS` | 24 | Age after which UUID-named outputs are eligible for cleanup |
+| `AEROVISION_MAX_PROCESSED_STORAGE_MB` | 1024 | Maximum processed-directory storage |
+| `AEROVISION_CLEANUP_INTERVAL_SECONDS` | 3600 | Periodic cleanup interval |
+| `AEROVISION_MAX_CONCURRENT_IMAGE_JOBS` | 2 | Simultaneous image inference jobs |
+| `AEROVISION_MAX_CONCURRENT_VIDEO_JOBS` | 1 | Simultaneous video processing jobs |
+| `AEROVISION_IMAGE_RATE_LIMIT` | 10 | Image requests per client IP and window |
+| `AEROVISION_VIDEO_RATE_LIMIT` | 3 | Video requests per client IP and window |
+| `AEROVISION_RATE_LIMIT_WINDOW_SECONDS` | 60 | Rate-limit window duration |
+
+Rate limits use the direct TCP peer address and deliberately ignore forwarded-IP headers. In-memory rate counters and semaphores only protect one application process; they do not coordinate across workers, replicas, or restarts. Configure one worker for these local controls to have their stated effect.
+
+Storage admission reserves the upload byte size before processing and then checks the exact output size before returning a URL. An output that would exceed the cap is deleted and the request fails with 503. The reservation is an estimate, so temporary intermediate files may cause brief disk usage above the cap during processing. The service does not delete recent results to make room. Cleanup only removes expired direct-child files named as generated UUID `.jpg` or `.mp4` outputs; manually named files are left untouched.
 
 ## Testing
 
@@ -211,7 +237,7 @@ The image uses Python 3.12, installs CPU dependencies and FFmpeg, and includes t
 - The MVP performs inference synchronously on the API process.
 - The YOLO model is loaded once and reused through FastAPI dependency caching.
 - Video processing is frame-by-frame and does not save individual frames.
-- Upload limits, a 60-second duration cap, an 1,800-frame cap, and 1,920-pixel dimension caps reduce resource exhaustion risk.
+- Configurable upload, duration, frame, dimension, concurrency, request-rate, retention, and storage limits reduce resource exhaustion risk.
 - Performance depends on CPU, dimensions, duration, and Ultralytics settings.
 - Recorded timings are wall-clock measurements and are not real-time throughput guarantees.
 
@@ -224,8 +250,8 @@ The image uses Python 3.12, installs CPU dependencies and FFmpeg, and includes t
 - Video duration, frame, and dimension limits
 - UUID output filenames
 - No authentication, authorization, or role management
-- No scheduled cleanup for processed files
-- No horizontal scaling or distributed queue
+- No authentication, authorization, or user-level isolation
+- No distributed rate limiting, job queue, or cross-process admission control
 
 This MVP is not production-hardened. Do not expose it to untrusted users without adding authentication, request/concurrency controls, output retention, and deployment monitoring.
 
@@ -234,10 +260,12 @@ This MVP is not production-hardened. Do not expose it to untrusted users without
 - Image and video inference are synchronous.
 - MP4 is the only supported video format.
 - Real-time camera detection is not implemented.
-- Processed files are retained locally and are not automatically deleted.
-- Concurrent large uploads may consume CPU and memory.
+- Processed output cleanup runs periodically and on job admission; it is not a substitute for backups or durable storage management.
+- Multipart parsing can spool request bodies before the application-level chunked size check; place a request-body limit at the ingress or web server when exposing the service publicly.
+- Concurrent large uploads may consume temporary disk and memory before inference admission.
 - No authentication or authorization is included; the API is intended for trusted or private use as-is.
 - Docker execution requires Docker or a compatible runtime on the host.
+- Licensing for application source, the custom model, training data, samples, and bundled dependencies has separate open questions. See [LICENSING_REVIEW.md](LICENSING_REVIEW.md); model redistribution rights are not established.
 
 ## Future Improvements
 

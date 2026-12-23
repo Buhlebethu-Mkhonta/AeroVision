@@ -1,4 +1,5 @@
 
+import logging
 import subprocess
 import tempfile
 import time
@@ -6,15 +7,22 @@ from pathlib import Path
 
 import cv2
 
+from aerovision.config import (
+    MAX_VIDEO_DIMENSION,
+    MAX_VIDEO_DURATION_SECONDS,
+    MAX_VIDEO_FRAMES,
+)
 from aerovision.inference.detector import ObjectDetector
+
+logger = logging.getLogger(__name__)
 
 
 class VideoProcessor:
     """Process a video frame by frame with an existing YOLO detector."""
 
-    MAX_DURATION_SECONDS = 60.0
-    MAX_FRAMES = 1_800
-    MAX_DIMENSION = 1920
+    MAX_DURATION_SECONDS = float(MAX_VIDEO_DURATION_SECONDS)
+    MAX_FRAMES = MAX_VIDEO_FRAMES
+    MAX_DIMENSION = MAX_VIDEO_DIMENSION
 
     def __init__(self, detector: ObjectDetector):
         self.detector = detector
@@ -148,7 +156,10 @@ class VideoProcessor:
             }
 
         except Exception:
-            output_path.unlink(missing_ok=True)
+            try:
+                output_path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not remove failed video output %s", output_path.name)
             raise
 
         finally:
@@ -158,4 +169,7 @@ class VideoProcessor:
             capture.release()
 
             if temporary_path is not None:
-                temporary_path.unlink(missing_ok=True)
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    logger.exception("Could not remove intermediate video %s", temporary_path.name)
